@@ -1,14 +1,19 @@
 [package]
 name = "simple-wallet"
 version = "0.1.0"
-edition = "2018"
-
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+edition = "2021"
 
 [dependencies]
-web3 = {version = "0.16.0", features = ["rand"] }
-tokio = "1.9.0"
-secp256k1 = {version = "0.20.3", features = ["rand"] }
-tiny-keccak = "2.0.2"
-anyhow = "1.0.42"
-fltk = { version = "^1.1", git = "https://github.com/fltk-rs/fltk-rs" }
+secp256k1 = { version = "0.28.0", features = ["rand"] }
+tiny-keccak = { version = "2.0.2", features = ["keccak"] }
+hex = "0.4"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.11", default-features = false, features = ["json", "rustls-tls"] }
+serde_json = "1.0"
+anyhow = "1.0"
+fltk = { version = "1.4", features = ["fltk-bundled"] }
+rand = "0.8"
+ethers = { version = "2.0", features = ["abigen", "rustls"] }
+
+
+
