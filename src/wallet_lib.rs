@@ -1,92 +1,84 @@
 use anyhow::{anyhow, Result};
 use ethers::prelude::*;
-use rand::rngs::OsRng;
-use reqwest::Client;
-use serde_json::{json, Value};
-use std::fs;
-use std::path::Path;
-use ethers::utils::hex;
+use ethers::types::TransactionRequest;
+use ethers::types::transaction::eip2718::TypedTransaction;
+use ethers::core::k256::ecdsa::SigningKey;
 
-const RPC_URL: &str = "https://ethereum-sepolia.publicnode.com";
-const WALLET_FILE: &str = "wallet.key";
-const SEPOLIA_CHAIN_ID: u64 = 11155111;
-
-pub struct Wallet {
-    pub wallet: LocalWallet,
+#[derive(Clone)]
+pub struct EthWallet {
     pub address: String,
+    pub client: Provider<Http>,
+    pub wallet: LocalWallet,
 }
 
-impl Wallet {
-    /// Create a new random wallet
+impl EthWallet {
+    /// Create a new Ethereum Sepolia wallet
     pub fn create_new() -> Result<Self> {
-        let wallet = if Path::new(WALLET_FILE).exists() {
-            // LOAD existing private key
-            let key_hex = fs::read_to_string(WALLET_FILE)?;
-            let wallet: LocalWallet = key_hex
-                .trim()
-                .parse::<LocalWallet>()?
-                .with_chain_id(SEPOLIA_CHAIN_ID);
-            wallet
-        } else {
-            // CREATE new wallet
-            let wallet = LocalWallet::new(&mut OsRng).with_chain_id(SEPOLIA_CHAIN_ID);
-            fs::write(WALLET_FILE, hex::encode(wallet.signer().to_bytes()))?;
-            wallet
-        };
-
+        let wallet = LocalWallet::new(&mut rand::thread_rng()).with_chain_id(11155111_u64);
         let address = format!("{:?}", wallet.address());
-
-        Ok(Self { wallet, address })
+        let provider = Provider::<Http>::try_from(
+            "https://ethereum-sepolia.publicnode.com",
+        )?;
+        Ok(Self { address, client: provider, wallet })
     }
 
-    /// Get balance for any address (JSON-RPC)
-    pub async fn get_balance(address: &str) -> Result<String> {
-        let client = Client::new();
-
-        let payload = json!({
-            "jsonrpc": "2.0",
-            "method": "eth_getBalance",
-            "params": [address, "latest"],
-            "id": 1
-        });
-
-        let response = client
-            .post(RPC_URL)
-            .json(&payload)
-            .send()
-            .await?
-            .json::<Value>()
-            .await?;
-
-        if let Some(result) = response["result"].as_str() {
-            let wei = u128::from_str_radix(result.trim_start_matches("0x"), 16)?;
-            let eth = wei as f64 / 1_000_000_000_000_000_000.0;
-            Ok(format!("{:.6} SEP", eth))
-        } else {
-            Err(anyhow!("Failed to fetch balance"))
+    /// Import an Ethereum wallet from private key hex
+    pub fn from_private_key_hex(hex_key: &str) -> Result<Self> {
+        let hex_key = hex_key.strip_prefix("0x").unwrap_or(hex_key);
+        let bytes = hex::decode(hex_key)?;
+        if bytes.len() != 32 {
+            return Err(anyhow!("Invalid private key length"));
         }
+        let signing_key = SigningKey::from_bytes(&bytes)?;
+        let wallet = LocalWallet::from(signing_key).with_chain_id(11155111_u64);
+        let address = format!("{:?}", wallet.address());
+        let provider = Provider::<Http>::try_from(
+            "https://ethereum-sepolia.publicnode.com",
+        )?;
+        Ok(Self { address, client: provider, wallet })
     }
 
-    /// Send signed transaction (ethers handles nonce + gas)
-    pub async fn send_transaction(&self, to: &str, amount_eth: f64) -> Result<String> {
-        let provider = Provider::<Http>::try_from(RPC_URL)?;
+    /// Create a new Ethereum Sepolia wallet from BIP-39 seed.
+    pub fn create_from_seed(seed: &[u8]) -> Result<Self> {
+        use crate::wallet::master;
+        let private_key_bytes = master::derive_eth_private_key(seed);
+        let signing_key = SigningKey::from_bytes(&private_key_bytes)?;
+        let wallet = LocalWallet::from(signing_key).with_chain_id(11155111_u64);
+        let address = format!("{:?}", wallet.address());
+        let provider = Provider::<Http>::try_from(
+            "https://ethereum-sepolia.publicnode.com",
+        )?;
+        Ok(Self { address, client: provider, wallet })
+    }
 
-        let client = SignerMiddleware::new(provider, self.wallet.clone());
+    /// Get ETH balance
+    pub async fn get_balance(address: &str) -> Result<String> {
+        let provider = Provider::<Http>::try_from(
+            "https://ethereum-sepolia.publicnode.com",
+        )?;
+        let addr: Address = address.parse()?;
+        let balance = provider.get_balance(addr, None).await?;
+        Ok(format!("{} ETH", ethers::utils::format_ether(balance)))
+    }
 
-        let amount_wei = U256::from_dec_str(&format!("{:.0}", amount_eth * 1e18))?;
+    /// Send ETH
+    pub async fn send_transaction(&self, to: &str, amount: f64) -> Result<String> {
+        let addr: Address = to.parse()?;
+        let nonce = self.client.get_transaction_count(self.wallet.address(), None).await?;
+        let tx = TransactionRequest::pay(addr, ethers::utils::parse_ether(format!("{:.18}", amount))?)
+            .from(self.wallet.address())
+            .gas(21000_u64)
+            .gas_price(1000000000_u64) // 1 gwei
+            .nonce(nonce);
 
-        let tx = TransactionRequest::pay(to, amount_wei);
-
-        let pending_tx = client.send_transaction(tx, None).await?;
-        let receipt = pending_tx
-            .await?
-            .ok_or_else(|| anyhow!("Transaction dropped"))?;
-
-        Ok(format!("{:?}", receipt.transaction_hash))
+        let typed_tx: TypedTransaction = tx.into();
+        let sig = self.wallet.sign_transaction(&typed_tx).await?;
+        let raw_tx = typed_tx.rlp_signed(&sig);
+        let pending = self.client.send_raw_transaction(raw_tx).await?;
+        let receipt: Option<ethers::types::TransactionReceipt> = pending.await?;
+        let tx_hash = receipt.ok_or_else(|| anyhow!("Failed to get transaction receipt"))?.transaction_hash;
+        Ok(format!("{:?}", tx_hash))
     }
 }
 
-/// Basic address validation
-pub fn validate_address(addr: &str) -> bool {
-    addr.starts_with("0x") && addr.len() == 42
-}
+
