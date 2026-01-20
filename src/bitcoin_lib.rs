@@ -19,6 +19,7 @@ pub struct BtcWallet {
 
 impl BtcWallet {
     /// Create a new Bitcoin Testnet wallet
+    #[allow(dead_code)]
     pub fn create_new() -> Result<Self>     {
         let secp = Secp256k1::new();
         let mut rng = OsRng;
@@ -37,6 +38,7 @@ impl BtcWallet {
     }
 
     /// Import a Bitcoin Testnet wallet from WIF private key
+    #[allow(dead_code)]
     pub fn from_wif(wif: &str) -> Result<Self> {
         let private_key = PrivateKey::from_wif(wif)?;
         if private_key.network != Network::Testnet {

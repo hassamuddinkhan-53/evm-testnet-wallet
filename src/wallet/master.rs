@@ -46,6 +46,18 @@ pub fn derive_eth_private_key(seed: &[u8]) -> [u8; 32] {
     derived.private_key.secret_bytes()
 }
 
+/// Derive Polygon private key from seed using BIP-44 path m/44'/60'/0'/0/0 (same as Ethereum).
+pub fn derive_polygon_private_key(seed: &[u8]) -> [u8; 32] {
+    // Polygon uses the same derivation path as Ethereum (BIP-44 with coin type 60)
+    derive_eth_private_key(seed)
+}
+
+/// Derive Avalanche private key from seed using BIP-44 path m/44'/60'/0'/0/0 (same as Ethereum).
+pub fn derive_avalanche_private_key(seed: &[u8]) -> [u8; 32] {
+    // Avalanche uses the same derivation path as Ethereum (BIP-44 with coin type 60)
+    derive_eth_private_key(seed)
+}
+
 /// Derive Solana Ed25519 keypair from seed using BIP-44 path m/44'/501'/0'/0'.
 /// Returns the 64-byte keypair (32-byte secret key + 32-byte public key concatenated).
     /// Uses HMAC-SHA512 for Ed25519 derivation as per common Solana wallet implementations.

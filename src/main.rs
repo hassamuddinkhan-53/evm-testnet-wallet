@@ -12,37 +12,22 @@ use fltk::{
 };
 use std::cell::RefCell;
 use std::fs;
+use std::io::{self, Write};
 use std::rc::Rc;
 
 mod wallet_lib;
 mod bitcoin_lib;
 mod solana_lib;
+mod polygon_lib;
+mod avalanche_lib;
 mod wallet;
 
 use wallet_lib::EthWallet;
 use bitcoin_lib::BtcWallet;
 use solana_lib::SolanaWallet;
+use polygon_lib::PolygonWallet;
+use avalanche_lib::AvalancheWallet;
 
-/* =========================
-   File helpers
-========================= */
-fn save_eth_key(key: &str) -> Result<()> {
-    fs::write("wallet_eth.key", key)?;
-    Ok(())
-}
-
-fn load_eth_key() -> Result<String> {
-    Ok(fs::read_to_string("wallet_eth.key")?)
-}
-
-fn save_btc_key(key: &str) -> Result<()> {
-    fs::write("wallet_btc.key", key)?;
-    Ok(())
-}
-
-fn load_btc_key() -> Result<String> {
-    Ok(fs::read_to_string("wallet_btc.key")?)
-}
 
 fn save_seed(seed: &[u8; 64]) -> Result<()> {
     fs::write("wallet.seed", hex::encode(seed))?;
@@ -75,6 +60,8 @@ enum NetworkType {
     Ethereum,
     Bitcoin,
     Solana,
+    Polygon,
+    Avalanche,
 }
 
 #[tokio::main]
@@ -82,14 +69,14 @@ async fn main() -> Result<()> {
     let app = app::App::default();
 
     let mut wind = Window::default()
-        .with_size(800, 600)
+        .with_size(900, 1120)
         .with_label(TITLE);
     wind.set_color(BACKGROUND_COLOR);
 
     /* =========================
        Header
     ========================= */
-    let mut header = Frame::new(0, 0, 800, 60, "Simple Wallet");
+    let mut header = Frame::new(0, 0, 900, 70, "Simple Wallet");
     header.set_color(PRIMARY_COLOR);
     header.set_label_color(Color::White);
     header.set_label_font(Font::HelveticaBold);
@@ -99,35 +86,78 @@ async fn main() -> Result<()> {
     /* =========================
        Network selector
     ========================= */
-    let mut network_choice = Choice::new(20, 90, 250, 40, "Network:");
+    let mut network_choice = Choice::new(20, 90, 300, 40, "Select Network:");
     network_choice.set_align(Align::Top | Align::Left);
-    network_choice.add_choice("Ethereum Sepolia|Bitcoin Testnet|Solana Testnet");
+    network_choice.add_choice("Ethereum Sepolia|Bitcoin Testnet|Solana Testnet|Polygon Amoy|Matic|Avalanche Fuji|Test AVAX");
     network_choice.set_value(0);
 
     /* =========================
-       Seed Phrase input
+       Seed Phrase section
     ========================= */
-    let mut inp_seed_phrase =
-        Input::new(20, 160, 400, 40, "Seed Phrase (leave empty for new wallet):");
+    let mut lbl_seed = Frame::new(20, 150, 200, 30, "Seed Phrase:");
+    lbl_seed.set_label_font(Font::HelveticaBold);
+    lbl_seed.set_label_size(12);
+    lbl_seed.set_label_color(TEXT_COLOR);
+
+    let mut inp_seed_phrase = Input::new(20, 180, 500, 40, "");
     style_input(&mut inp_seed_phrase);
     inp_seed_phrase.set_align(Align::Top | Align::Left);
 
     /* =========================
-       Buttons
+       Wallet Management Buttons
     ========================= */
-    let mut btn_create = Button::new(20, 220, 150, 45, "Create Wallet");
-    let mut btn_import = Button::new(180, 220, 150, 45, "Import Wallet");
-    let mut btn_balance = Button::new(340, 220, 150, 45, "Check Balance");
-    let mut btn_send = Button::new(500, 220, 150, 45, "Send");
+    let mut lbl_wallet = Frame::new(20, 240, 200, 30, "Wallet Management:");
+    lbl_wallet.set_label_font(Font::HelveticaBold);
+    lbl_wallet.set_label_size(12);
+    lbl_wallet.set_label_color(TEXT_COLOR);
 
-    for b in [&mut btn_create, &mut btn_import, &mut btn_balance, &mut btn_send] {
+    let mut btn_create = Button::new(20, 270, 160, 45, "Create Wallet");
+    let mut btn_import = Button::new(200, 270, 160, 45, "Import Wallet");
+    let mut btn_balance = Button::new(380, 270, 160, 45, "Check Balance");
+    let mut btn_send = Button::new(560, 270, 160, 45, "Send");
+
+    /* =========================
+       Token Buttons
+    ========================= */
+    let mut lbl_token = Frame::new(20, 330, 200, 30, "Token Operations:");
+    lbl_token.set_label_font(Font::HelveticaBold);
+    lbl_token.set_label_size(12);
+    lbl_token.set_label_color(TEXT_COLOR);
+
+    let mut btn_token_balance = Button::new(20, 360, 160, 45, "Check Tokens");
+    let mut btn_send_token = Button::new(200, 360, 160, 45, "Send Token");
+
+    /* =========================
+       NFT Buttons
+    ========================= */
+    let mut lbl_nft = Frame::new(380, 330, 200, 30, "NFT Operations:");
+    lbl_nft.set_label_font(Font::HelveticaBold);
+    lbl_nft.set_label_size(12);
+    lbl_nft.set_label_color(TEXT_COLOR);
+
+    let mut btn_nft_balance = Button::new(380, 360, 160, 45, "Check NFTs");
+    let mut btn_send_nft = Button::new(560, 360, 160, 45, "Send NFT");
+
+    /* =========================
+       Debug Button
+    ========================= */
+    let mut btn_debug = Button::new(20, 410, 160, 45, "Debug Balance");
+
+    for b in [&mut btn_create, &mut btn_import, &mut btn_balance, &mut btn_send,
+             &mut btn_token_balance, &mut btn_send_token, &mut btn_nft_balance, &mut btn_send_nft,
+             &mut btn_debug] {
         style_button(b);
     }
 
     /* =========================
        Address display
     ========================= */
-    let mut frame_address = Frame::new(20, 280, 760, 50, "No wallet loaded");
+    let mut lbl_address = Frame::new(20, 430, 200, 30, "Wallet Address:");
+    lbl_address.set_label_font(Font::HelveticaBold);
+    lbl_address.set_label_size(12);
+    lbl_address.set_label_color(TEXT_COLOR);
+
+    let mut frame_address = Frame::new(20, 460, 860, 50, "No wallet loaded");
     frame_address.set_frame(FrameType::BorderBox);
     frame_address.set_color(SURFACE_COLOR);
     frame_address.set_label_font(Font::Courier);
@@ -136,37 +166,109 @@ async fn main() -> Result<()> {
     /* =========================
        Status display
     ========================= */
-    let mut frame_status =
-        Frame::new(20, 340, 760, 40, "Ready to create or import a wallet");
+    let mut lbl_status = Frame::new(20, 520, 200, 30, "Status:");
+    lbl_status.set_label_font(Font::HelveticaBold);
+    lbl_status.set_label_size(12);
+    lbl_status.set_label_color(TEXT_COLOR);
+
+    let mut frame_status = Frame::new(20, 550, 860, 40, "Ready to create or import a wallet");
     frame_status.set_frame(FrameType::BorderBox);
     frame_status.set_color(SURFACE_COLOR);
     frame_status.set_label_color(TEXT_SECONDARY_COLOR);
 
     /* =========================
-       Send fields
+       ETH Send Section
     ========================= */
-    let mut inp_address =
-        Input::new(20, 410, 350, 40, "Recipient Address:");
-    style_input(&mut inp_address);
-    inp_address.set_align(Align::Top | Align::Left);
+    let mut lbl_eth_send = Frame::new(20, 600, 200, 30, "Send Ethereum:");
+    lbl_eth_send.set_label_font(Font::HelveticaBold);
+    lbl_eth_send.set_label_size(12);
+    lbl_eth_send.set_label_color(TEXT_COLOR);
 
-    let mut inp_amount =
-        Input::new(400, 410, 200, 40, "Send Amount:");
+    let mut lbl_recipient = Frame::new(20, 630, 150, 25, "Recipient Address:");
+    lbl_recipient.set_label_font(Font::Helvetica);
+    lbl_recipient.set_label_size(11);
+    lbl_recipient.set_label_color(TEXT_COLOR);
+
+    let mut inp_address = Input::new(20, 655, 500, 35, "");
+    style_input(&mut inp_address);
+
+    let mut lbl_send_amount = Frame::new(540, 630, 100, 25, "Amount (ETH):");
+    lbl_send_amount.set_label_font(Font::Helvetica);
+    lbl_send_amount.set_label_size(11);
+    lbl_send_amount.set_label_color(TEXT_COLOR);
+
+    let mut inp_amount = Input::new(540, 655, 120, 35, "");
     style_input(&mut inp_amount);
-    inp_amount.set_align(Align::Top | Align::Left);
     inp_amount.set_value("0.01");
+
+    /* =========================
+       Token Section
+    ========================= */
+    let mut lbl_token_ops = Frame::new(20, 700, 250, 30, "🔷 ERC-20 Token Operations:");
+    lbl_token_ops.set_label_font(Font::HelveticaBold);
+    lbl_token_ops.set_label_size(14);
+    lbl_token_ops.set_label_color(PRIMARY_COLOR);
+
+    let mut lbl_token_contract = Frame::new(20, 735, 250, 25, "📋 Token Contract Address:");
+    lbl_token_contract.set_label_font(Font::HelveticaBold);
+    lbl_token_contract.set_label_size(12);
+    lbl_token_contract.set_label_color(TEXT_COLOR);
+
+    let mut inp_token_address = Input::new(20, 760, 650, 40, "");
+    style_input(&mut inp_token_address);
+    inp_token_address.set_align(Align::Top | Align::Left);
+
+    let mut lbl_token_amt = Frame::new(20, 810, 200, 25, "💰 Amount to Send:");
+    lbl_token_amt.set_label_font(Font::HelveticaBold);
+    lbl_token_amt.set_label_size(12);
+    lbl_token_amt.set_label_color(TEXT_COLOR);
+
+    let mut inp_token_amount = Input::new(20, 835, 200, 40, "");
+    style_input(&mut inp_token_amount);
+    inp_token_amount.set_align(Align::Top | Align::Left);
+    inp_token_amount.set_value("1.0");
+
+    /* =========================
+       NFT Section
+    ========================= */
+    let mut lbl_nft_ops = Frame::new(20, 890, 250, 30, "🎨 NFT Operations:");
+    lbl_nft_ops.set_label_font(Font::HelveticaBold);
+    lbl_nft_ops.set_label_size(14);
+    lbl_nft_ops.set_label_color(PRIMARY_COLOR);
+
+    let mut lbl_nft_contract = Frame::new(20, 925, 200, 25, "🏛️ NFT Contract Address:");
+    lbl_nft_contract.set_label_font(Font::HelveticaBold);
+    lbl_nft_contract.set_label_size(12);
+    lbl_nft_contract.set_label_color(TEXT_COLOR);
+
+    let mut inp_nft_contract = Input::new(20, 950, 450, 40, "");
+    style_input(&mut inp_nft_contract);
+    inp_nft_contract.set_align(Align::Top | Align::Left);
+
+    let mut lbl_nft_token_id = Frame::new(500, 925, 150, 25, "🆔 Token ID:");
+    lbl_nft_token_id.set_label_font(Font::HelveticaBold);
+    lbl_nft_token_id.set_label_size(12);
+    lbl_nft_token_id.set_label_color(TEXT_COLOR);
+
+    let mut inp_nft_id = Input::new(500, 950, 170, 40, "");
+    style_input(&mut inp_nft_id);
+    inp_nft_id.set_align(Align::Top | Align::Left);
 
     /* =========================
        Output log
     ========================= */
-    let mut txt_output = TextEditor::new(20, 470, 760, 110, "");
+    let mut lbl_output = Frame::new(20, 1010, 200, 30, "📋 Activity Log:");
+    lbl_output.set_label_font(Font::HelveticaBold);
+    lbl_output.set_label_size(14);
+    lbl_output.set_label_color(PRIMARY_COLOR);
+
+    let mut txt_output = TextEditor::new(20, 1040, 860, 35, "");
     txt_output.set_buffer(fltk::text::TextBuffer::default());
 
     /* =========================
        Footer
     ========================= */
-    let mut footer =
-        Frame::new(0, 570, 800, 30, "Testnet Mode - Sepolia | Bitcoin Testnet | Solana Testnet");
+    let mut footer = Frame::new(0, 1080, 900, 40, "🌐 Multi-Chain Testnet Mode - Sepolia | Bitcoin Testnet | Solana Testnet | Polygon Amoy | Avalanche Fuji");
     footer.set_frame(FrameType::FlatBox);
     footer.set_color(SURFACE_COLOR);
     footer.set_label_size(10);
@@ -184,6 +286,8 @@ async fn main() -> Result<()> {
     let current_eth_wallet_rc: Rc<RefCell<Option<EthWallet>>> = Rc::new(RefCell::new(None));
     let current_btc_wallet_rc: Rc<RefCell<Option<BtcWallet>>> = Rc::new(RefCell::new(None));
     let current_solana_wallet_rc: Rc<RefCell<Option<SolanaWallet>>> = Rc::new(RefCell::new(None));
+    let current_polygon_wallet_rc: Rc<RefCell<Option<PolygonWallet>>> = Rc::new(RefCell::new(None));
+    let current_avalanche_wallet_rc: Rc<RefCell<Option<AvalancheWallet>>> = Rc::new(RefCell::new(None));
 
     // Load existing wallets from seed
     if let Ok(seed) = load_seed() {
@@ -198,6 +302,14 @@ async fn main() -> Result<()> {
         if let Ok(solana_wallet) = SolanaWallet::create_from_seed(&seed) {
             *current_solana_wallet_rc.borrow_mut() = Some(solana_wallet.clone());
             log_output(&txt_output, &format!("✓ Loaded Solana wallet: {}\n", solana_wallet.address));
+        }
+        if let Ok(polygon_wallet) = PolygonWallet::create_from_seed(&seed) {
+            *current_polygon_wallet_rc.borrow_mut() = Some(polygon_wallet.clone());
+            log_output(&txt_output, &format!("✓ Loaded Polygon wallet: {}\n", polygon_wallet.address));
+        }
+        if let Ok(avalanche_wallet) = AvalancheWallet::create_from_seed(&seed) {
+            *current_avalanche_wallet_rc.borrow_mut() = Some(avalanche_wallet.clone());
+            log_output(&txt_output, &format!("✓ Loaded Avalanche wallet: {}\n", avalanche_wallet.address));
         }
     }
 
@@ -226,6 +338,20 @@ async fn main() -> Result<()> {
                     "Solana Testnet - Create or import a wallet"
                 }
             }
+            NetworkType::Polygon => {
+                if current_polygon_wallet_rc.borrow().is_some() {
+                    "✓ Polygon wallet loaded - Ready to send and receive"
+                } else {
+                    "Polygon Amoy Testnet - Create or import a wallet"
+                }
+            }
+            NetworkType::Avalanche => {
+                if current_avalanche_wallet_rc.borrow().is_some() {
+                    "✓ Avalanche wallet loaded - Ready to send and receive"
+                } else {
+                    "Avalanche Fuji Testnet - Create or import a wallet"
+                }
+            }
         };
         frame_status_rc.borrow_mut().set_label(status_label);
         let addr_label = match *net {
@@ -250,6 +376,20 @@ async fn main() -> Result<()> {
                     "No Solana wallet loaded".to_string()
                 }
             }
+            NetworkType::Polygon => {
+                if let Some(wallet) = current_polygon_wallet_rc.borrow().as_ref() {
+                    format!("Polygon Address: {}", wallet.address)
+                } else {
+                    "No Polygon wallet loaded".to_string()
+                }
+            }
+            NetworkType::Avalanche => {
+                if let Some(wallet) = current_avalanche_wallet_rc.borrow().as_ref() {
+                    format!("Avalanche Address: {}", wallet.address)
+                } else {
+                    "No Avalanche wallet loaded".to_string()
+                }
+            }
         };
         frame_address_rc.borrow_mut().set_label(&addr_label);
     }
@@ -262,7 +402,12 @@ async fn main() -> Result<()> {
     btn_create.emit(tx_clone.clone(), "CREATE".to_string());
     btn_import.emit(tx_clone.clone(), "IMPORT".to_string());
     btn_balance.emit(tx_clone.clone(), "BALANCE".to_string());
-    btn_send.emit(tx_clone, "SEND".to_string());
+    btn_send.emit(tx_clone.clone(), "SEND".to_string());
+    btn_token_balance.emit(tx_clone.clone(), "TOKEN_BALANCE".to_string());
+    btn_send_token.emit(tx_clone.clone(), "SEND_TOKEN".to_string());
+    btn_nft_balance.emit(tx_clone.clone(), "NFT_BALANCE".to_string());
+    btn_send_nft.emit(tx_clone.clone(), "SEND_NFT".to_string());
+    btn_debug.emit(tx_clone, "DEBUG_BALANCE".to_string());
     let mut current_eth_wallet: Option<EthWallet> = (*current_eth_wallet_rc.borrow()).clone();
     let mut current_btc_wallet: Option<BtcWallet> = (*current_btc_wallet_rc.borrow()).clone();
     let mut current_solana_wallet: Option<SolanaWallet> = (*current_solana_wallet_rc.borrow()).clone();
@@ -276,6 +421,8 @@ async fn main() -> Result<()> {
         let current_eth_wallet_cb = Rc::clone(&current_eth_wallet_rc);
         let current_btc_wallet_cb = Rc::clone(&current_btc_wallet_rc);
         let current_solana_wallet_cb = Rc::clone(&current_solana_wallet_rc);
+        let current_polygon_wallet_cb = Rc::clone(&current_polygon_wallet_rc);
+        let current_avalanche_wallet_cb = Rc::clone(&current_avalanche_wallet_rc);
 
         network_choice.set_callback(move |c| {
             let mut net = current_network_cb.borrow_mut();
@@ -283,6 +430,8 @@ async fn main() -> Result<()> {
                 0 => NetworkType::Ethereum,
                 1 => NetworkType::Bitcoin,
                 2 => NetworkType::Solana,
+                3 => NetworkType::Polygon,
+                4 => NetworkType::Avalanche,
                 _ => NetworkType::Ethereum,
             };
             let status_label = match *net {
@@ -307,6 +456,12 @@ async fn main() -> Result<()> {
                         "Solana Testnet - Create or import a wallet"
                     }
                 }
+                NetworkType::Polygon => {
+                    "Polygon Amoy Testnet - Create or import a wallet"
+                }
+                NetworkType::Avalanche => {
+                    "Avalanche Fuji Testnet - Create or import a wallet"
+                }
             };
             frame_status_cb.borrow_mut().set_label(status_label);
             let addr_label = match *net {
@@ -329,6 +484,20 @@ async fn main() -> Result<()> {
                         format!("Solana Address: {}", wallet.address)
                     } else {
                         "No Solana wallet loaded".to_string()
+                    }
+                }
+                NetworkType::Polygon => {
+                    if let Some(wallet) = current_polygon_wallet_cb.borrow().as_ref() {
+                        format!("Polygon Address: {}", wallet.address)
+                    } else {
+                        "No Polygon wallet loaded".to_string()
+                    }
+                }
+                NetworkType::Avalanche => {
+                    if let Some(wallet) = current_avalanche_wallet_cb.borrow().as_ref() {
+                        format!("Avalanche Address: {}", wallet.address)
+                    } else {
+                        "No Avalanche wallet loaded".to_string()
                     }
                 }
             };
@@ -386,6 +555,20 @@ async fn main() -> Result<()> {
                             continue;
                         }
                     };
+                    let polygon_wallet = match PolygonWallet::create_from_seed(&seed) {
+                        Ok(w) => w,
+                        Err(e) => {
+                            log_output(&txt_output, &format!("Failed to create Polygon wallet: {}\n", e));
+                            continue;
+                        }
+                    };
+                    let avalanche_wallet = match AvalancheWallet::create_from_seed(&seed) {
+                        Ok(w) => w,
+                        Err(e) => {
+                            log_output(&txt_output, &format!("Failed to create Avalanche wallet: {}\n", e));
+                            continue;
+                        }
+                    };
                     // Save seed
                     if let Err(_) = save_seed(&seed) {
                         log_output(&txt_output, "⚠ Failed to save seed\n");
@@ -396,6 +579,8 @@ async fn main() -> Result<()> {
                     *current_btc_wallet_rc.borrow_mut() = Some(btc_wallet.clone());
                     current_solana_wallet = Some(solana_wallet.clone());
                     *current_solana_wallet_rc.borrow_mut() = Some(solana_wallet.clone());
+                    *current_polygon_wallet_rc.borrow_mut() = Some(polygon_wallet.clone());
+                    *current_avalanche_wallet_rc.borrow_mut() = Some(avalanche_wallet.clone());
                     imported_address = None;
                     // Update UI based on current network
                     match *current_network.borrow() {
@@ -413,6 +598,16 @@ async fn main() -> Result<()> {
                             frame_address_rc.borrow_mut().set_label(&format!("Solana Address: {}", solana_wallet.address));
                             frame_status_rc.borrow_mut().set_label("✓ Solana wallet created - Ready to send and receive");
                             log_output(&txt_output, &format!("✓ Solana wallet created: {}\n", solana_wallet.address));
+                        }
+                        NetworkType::Polygon => {
+                            frame_address_rc.borrow_mut().set_label(&format!("Polygon Address: {}", polygon_wallet.address));
+                            frame_status_rc.borrow_mut().set_label("✓ Polygon wallet created - Ready to send and receive");
+                            log_output(&txt_output, &format!("✓ Polygon wallet created: {}\n", polygon_wallet.address));
+                        }
+                        NetworkType::Avalanche => {
+                            frame_address_rc.borrow_mut().set_label(&format!("Avalanche Address: {}", avalanche_wallet.address));
+                            frame_status_rc.borrow_mut().set_label("✓ Avalanche wallet created - Ready to send and receive");
+                            log_output(&txt_output, &format!("✓ Avalanche wallet created: {}\n", avalanche_wallet.address));
                         }
                     }
                 }
@@ -453,6 +648,20 @@ async fn main() -> Result<()> {
                                 continue;
                             }
                         };
+                        let polygon_wallet = match PolygonWallet::create_from_seed(&seed) {
+                            Ok(w) => w,
+                            Err(e) => {
+                                log_output(&txt_output, &format!("Failed to create Polygon wallet: {}\n", e));
+                                continue;
+                            }
+                        };
+                        let avalanche_wallet = match AvalancheWallet::create_from_seed(&seed) {
+                            Ok(w) => w,
+                            Err(e) => {
+                                log_output(&txt_output, &format!("Failed to create Avalanche wallet: {}\n", e));
+                                continue;
+                            }
+                        };
                         // Save seed
                         if let Err(_) = save_seed(&seed) {
                             log_output(&txt_output, "⚠ Failed to save seed\n");
@@ -463,6 +672,8 @@ async fn main() -> Result<()> {
                         *current_btc_wallet_rc.borrow_mut() = Some(btc_wallet.clone());
                         current_solana_wallet = Some(solana_wallet.clone());
                         *current_solana_wallet_rc.borrow_mut() = Some(solana_wallet.clone());
+                        *current_polygon_wallet_rc.borrow_mut() = Some(polygon_wallet.clone());
+                        *current_avalanche_wallet_rc.borrow_mut() = Some(avalanche_wallet.clone());
                         imported_address = None;
                         // Update UI based on current network
                         match *current_network.borrow() {
@@ -480,6 +691,16 @@ async fn main() -> Result<()> {
                                 frame_address_rc.borrow_mut().set_label(&format!("Solana Address: {}", solana_wallet.address));
                                 frame_status_rc.borrow_mut().set_label("✓ Solana wallet imported from seed - Ready to send and receive");
                                 log_output(&txt_output, &format!("✓ Solana wallet imported: {}\n", solana_wallet.address));
+                            }
+                            NetworkType::Polygon => {
+                                frame_address_rc.borrow_mut().set_label(&format!("Polygon Address: {}", polygon_wallet.address));
+                                frame_status_rc.borrow_mut().set_label("✓ Polygon wallet imported from seed - Ready to send and receive");
+                                log_output(&txt_output, &format!("✓ Polygon wallet imported: {}\n", polygon_wallet.address));
+                            }
+                            NetworkType::Avalanche => {
+                                frame_address_rc.borrow_mut().set_label(&format!("Avalanche Address: {}", avalanche_wallet.address));
+                                frame_status_rc.borrow_mut().set_label("✓ Avalanche wallet imported from seed - Ready to send and receive");
+                                log_output(&txt_output, &format!("✓ Avalanche wallet imported: {}\n", avalanche_wallet.address));
                             }
                         }
                     } else if !address_input.is_empty() {
@@ -507,6 +728,16 @@ async fn main() -> Result<()> {
                                 frame_status_rc.borrow_mut().set_label("Address imported - Sending disabled without private key");
                                 log_output(&txt_output, &format!("✓ Solana address imported: {}\n", address_input));
                             }
+                            NetworkType::Polygon => {
+                                frame_address_rc.borrow_mut().set_label(&format!("Polygon Address: {}", address_input));
+                                frame_status_rc.borrow_mut().set_label("Address imported - Sending disabled without private key");
+                                log_output(&txt_output, &format!("✓ Polygon address imported: {}\n", address_input));
+                            }
+                            NetworkType::Avalanche => {
+                                frame_address_rc.borrow_mut().set_label(&format!("Avalanche Address: {}", address_input));
+                                frame_status_rc.borrow_mut().set_label("Address imported - Sending disabled without private key");
+                                log_output(&txt_output, &format!("✓ Avalanche address imported: {}\n", address_input));
+                            }
                         }
                     } else {
                         log_output(&txt_output, "✗ Please provide a seed phrase or address to import\n");
@@ -521,6 +752,8 @@ async fn main() -> Result<()> {
                         NetworkType::Ethereum => if let Some(w) = &current_eth_wallet { w.address.clone() } else if let Some(a) = &imported_address { a.clone() } else { log_output(&txt_output, "✗ No Ethereum wallet selected\n"); continue; },
                         NetworkType::Bitcoin => if let Some(w) = &current_btc_wallet { w.address.clone() } else if let Some(a) = &imported_address { a.clone() } else { log_output(&txt_output, "✗ No Bitcoin wallet selected\n"); continue; },
                         NetworkType::Solana => if let Some(w) = &current_solana_wallet { w.address.clone() } else if let Some(a) = &imported_address { a.clone() } else { log_output(&txt_output, "✗ No Solana wallet selected\n"); continue; },
+                        NetworkType::Polygon => if let Some(w) = &current_eth_wallet { w.address.clone() } else if let Some(a) = &imported_address { a.clone() } else { log_output(&txt_output, "✗ No Polygon wallet selected\n"); continue; },
+                        NetworkType::Avalanche => if let Some(w) = &current_eth_wallet { w.address.clone() } else if let Some(a) = &imported_address { a.clone() } else { log_output(&txt_output, "✗ No Avalanche wallet selected\n"); continue; },
                     };
 
                     let tx_clone = tx.clone();
@@ -542,6 +775,18 @@ async fn main() -> Result<()> {
                             NetworkType::Solana => {
                                 match solana_lib::get_solana_balance(&addr).await {
                                     Ok(bal) => format!("BALANCE_SUCCESS_SOL:{:.8}", bal),
+                                    Err(e) => format!("BALANCE_ERROR:{}", e),
+                                }
+                            }
+                            NetworkType::Polygon => {
+                                match PolygonWallet::get_balance(&addr).await {
+                                    Ok(bal) => format!("BALANCE_SUCCESS_POLYGON:{}", bal),
+                                    Err(e) => format!("BALANCE_ERROR:{}", e),
+                                }
+                            }
+                            NetworkType::Avalanche => {
+                                match AvalancheWallet::get_balance(&addr).await {
+                                    Ok(bal) => format!("BALANCE_SUCCESS_AVALANCHE:{}", bal),
                                     Err(e) => format!("BALANCE_ERROR:{}", e),
                                 }
                             }
@@ -636,7 +881,228 @@ async fn main() -> Result<()> {
                                 }
                             }
                         }
+                        NetworkType::Polygon => {
+                            if let Some(wallet) = &current_eth_wallet {
+                                let wallet_clone = wallet.clone();
+                                let to_addr_clone = to_addr.clone();
+                                let tx_clone = tx.clone();
+                                tokio::spawn(async move {
+                                    match wallet_clone.send_transaction(&to_addr_clone, amount).await {
+                                        Ok(tx) => {
+                                            let _ = tx_clone.send(format!("SEND_SUCCESS_ETH:{}:{}", tx, amount));
+                                        }
+                                        Err(e) => {
+                                            let _ = tx_clone.send(format!("SEND_ERROR:{}", e));
+                                        }
+                                    }
+                                });
+                            } else {
+                                log_output(&txt_output, "✗ No Polygon wallet loaded\n");
+                            }
+                        }
+                        NetworkType::Avalanche => {
+                            if let Some(wallet) = &current_eth_wallet {
+                                let wallet_clone = wallet.clone();
+                                let to_addr_clone = to_addr.clone();
+                                let tx_clone = tx.clone();
+                                tokio::spawn(async move {
+                                    match wallet_clone.send_transaction(&to_addr_clone, amount).await {
+                                        Ok(tx) => {
+                                            let _ = tx_clone.send(format!("SEND_SUCCESS_ETH:{}:{}", tx, amount));
+                                        }
+                                        Err(e) => {
+                                            let _ = tx_clone.send(format!("SEND_ERROR:{}", e));
+                                        }
+                                    }
+                                });
+                            } else {
+                                log_output(&txt_output, "✗ No Avalanche wallet loaded\n");
+                            }
+                        }
                     }
+                }
+
+                "TOKEN_BALANCE" => {
+                    frame_status_rc.borrow_mut().set_label("🔍 Checking token balances...");
+                    app::redraw();
+
+                    let net = *current_network.borrow();
+                    if net == NetworkType::Ethereum {
+                        if let Some(wallet) = &current_eth_wallet {
+                            let wallet_clone = wallet.clone();
+                            let tx_clone = tx.clone();
+                            tokio::spawn(async move {
+                                match wallet_clone.get_popular_token_balances().await {
+                                    Ok(tokens) => {
+                                        let mut result = "TOKEN_BALANCES:".to_string();
+                                        for token in tokens {
+                                            result.push_str(&format!("{} ({}): {} | ", token.symbol, token.name, token.balance));
+                                        }
+                                        let _ = tx_clone.send(result);
+                                    }
+                                    Err(e) => {
+                                        let _ = tx_clone.send(format!("TOKEN_ERROR:{}", e));
+                                    }
+                                }
+                            });
+                        } else {
+                            log_output(&txt_output, "✗ No ETH wallet loaded for token balance check\n");
+                        }
+                    } else {
+                        log_output(&txt_output, "✗ Token balance checking only available for Ethereum\n");
+                    }
+                }
+
+                "SEND_TOKEN" => {
+                    let token_addr = inp_token_address.value();
+                    let to_addr = inp_address.value();
+                    let amount: f64 = match inp_token_amount.value().parse() {
+                        Ok(v) => v,
+                        Err(_) => {
+                            log_output(&txt_output, "✗ Invalid token amount\n");
+                            continue;
+                        }
+                    };
+
+                    if token_addr.is_empty() {
+                        log_output(&txt_output, "✗ Please enter token contract address\n");
+                        continue;
+                    }
+
+                    frame_status_rc.borrow_mut().set_label("📤 Sending tokens...");
+                    app::redraw();
+
+                    let net = *current_network.borrow();
+                    if net == NetworkType::Ethereum {
+                        if let Some(wallet) = &current_eth_wallet {
+                            let wallet_clone = wallet.clone();
+                            let token_addr_clone = token_addr.clone();
+                            let to_addr_clone = to_addr.clone();
+                            let tx_clone = tx.clone();
+                            tokio::spawn(async move {
+                                match wallet_clone.transfer_tokens(&token_addr_clone, &to_addr_clone, amount).await {
+                                    Ok(tx_hash) => {
+                                        let _ = tx_clone.send(format!("TOKEN_SEND_SUCCESS:{}:{}:{}", tx_hash, amount, to_addr_clone));
+                                    }
+                                    Err(e) => {
+                                        let _ = tx_clone.send(format!("SEND_ERROR:{}", e));
+                                    }
+                                }
+                            });
+                        } else {
+                            log_output(&txt_output, "✗ No ETH wallet loaded for token transfer\n");
+                        }
+                    } else {
+                        log_output(&txt_output, "✗ Token transfers only available for Ethereum\n");
+                    }
+                }
+
+                "NFT_BALANCE" => {
+                    let contract_addr = inp_nft_contract.value();
+
+                    if contract_addr.is_empty() {
+                        log_output(&txt_output, "✗ Please enter NFT contract address\n");
+                        continue;
+                    }
+
+                    frame_status_rc.borrow_mut().set_label("🔍 Checking NFT balance...");
+                    app::redraw();
+
+                    let net = *current_network.borrow();
+                    if net == NetworkType::Ethereum {
+                        if let Some(wallet) = &current_eth_wallet {
+                            let wallet_clone = wallet.clone();
+                            let contract_addr_clone = contract_addr.clone();
+                            let tx_clone = tx.clone();
+                            tokio::spawn(async move {
+                                match wallet_clone.get_owned_nfts(&contract_addr_clone).await {
+                                    Ok(nfts) => {
+                                        let mut result = "NFT_BALANCES:".to_string();
+                                        for nft in nfts {
+                                            result.push_str(&format!("Token ID {} | ", nft.token_id));
+                                        }
+                                        let _ = tx_clone.send(result);
+                                    }
+                                    Err(e) => {
+                                        let _ = tx_clone.send(format!("NFT_ERROR:{}", e));
+                                    }
+                                }
+                            });
+                        } else {
+                            log_output(&txt_output, "✗ No ETH wallet loaded for NFT balance check\n");
+                        }
+                    } else {
+                        log_output(&txt_output, "✗ NFT balance checking only available for Ethereum\n");
+                    }
+                }
+
+                "SEND_NFT" => {
+                    let contract_addr = inp_nft_contract.value();
+                    let to_addr = inp_address.value();
+                    let token_id: u64 = match inp_nft_id.value().parse() {
+                        Ok(v) => v,
+                        Err(_) => {
+                            log_output(&txt_output, "✗ Invalid NFT token ID\n");
+                            continue;
+                        }
+                    };
+
+                    if contract_addr.is_empty() {
+                        log_output(&txt_output, "✗ Please enter NFT contract address\n");
+                        continue;
+                    }
+
+                    frame_status_rc.borrow_mut().set_label("📤 Sending NFT...");
+                    app::redraw();
+
+                    let net = *current_network.borrow();
+                    if net == NetworkType::Ethereum {
+                        if let Some(wallet) = &current_eth_wallet {
+                            let wallet_clone = wallet.clone();
+                            let contract_addr_clone = contract_addr.clone();
+                            let to_addr_clone = to_addr.clone();
+                            let tx_clone = tx.clone();
+                            tokio::spawn(async move {
+                                match wallet_clone.transfer_nft(&contract_addr_clone, &to_addr_clone, token_id).await {
+                                    Ok(tx_hash) => {
+                                        let _ = tx_clone.send(format!("NFT_SEND_SUCCESS:{}:{}:{}", tx_hash, token_id, to_addr_clone));
+                                    }
+                                    Err(e) => {
+                                        let _ = tx_clone.send(format!("SEND_ERROR:{}", e));
+                                    }
+                                }
+                            });
+                        } else {
+                            log_output(&txt_output, "✗ No ETH wallet loaded for NFT transfer\n");
+                        }
+                    } else {
+                        log_output(&txt_output, "✗ NFT transfers only available for Ethereum\n");
+                    }
+                }
+
+                "DEBUG_BALANCE" => {
+                    frame_status_rc.borrow_mut().set_label("🔍 Running detailed balance debug...");
+                    app::redraw();
+
+                    let tx_clone = tx.clone();
+                    tokio::spawn(async move {
+                        // Test the specific address the user mentioned
+                        let test_address = "0x3e528ea244818bb9278ebf33c736cdae8d761b09";
+
+                        eprintln!("🎯 DEBUG: Testing user's specific address: {}", test_address);
+                        eprintln!("==================================================");
+
+                        match EthWallet::get_balance(test_address).await {
+                            Ok(balance) => {
+                                let success_msg = format!("DEBUG_SUCCESS:✅ Address {} has balance: {}\n🔍 Check console output for detailed debug logs", test_address, balance);
+                                let _ = tx_clone.send(success_msg);
+                            }
+                            Err(e) => {
+                                let error_msg = format!("DEBUG_ERROR:❌ Failed to check balance for {}: {}\n🔍 Check console output for detailed debug logs", test_address, e);
+                                let _ = tx_clone.send(error_msg);
+                            }
+                        }
+                    });
                 }
 
                 msg if msg.starts_with("BALANCE_SUCCESS_ETH:") => {
@@ -661,6 +1127,22 @@ async fn main() -> Result<()> {
                         &format!("✓ SOL Balance: {:.8} SOL\nNetwork: Testnet", bal),
                     );
                     log_output(&txt_output, &format!("✓ SOL Balance: {:.8}\n", bal));
+                }
+
+                msg if msg.starts_with("BALANCE_SUCCESS_POLYGON:") => {
+                    let bal = &msg["BALANCE_SUCCESS_POLYGON:".len()..];
+                    frame_status_rc.borrow_mut().set_label(
+                        &format!("✓ MATIC Balance: {}\nNetwork: Amoy", bal),
+                    );
+                    log_output(&txt_output, &format!("✓ MATIC Balance: {}\n", bal));
+                }
+
+                msg if msg.starts_with("BALANCE_SUCCESS_AVALANCHE:") => {
+                    let bal = &msg["BALANCE_SUCCESS_AVALANCHE:".len()..];
+                    frame_status_rc.borrow_mut().set_label(
+                        &format!("✓ AVAX Balance: {}\nNetwork: Fuji", bal),
+                    );
+                    log_output(&txt_output, &format!("✓ AVAX Balance: {}\n", bal));
                 }
 
                 msg if msg.starts_with("BALANCE_ERROR:") => {
@@ -711,6 +1193,64 @@ async fn main() -> Result<()> {
                     log_output(&txt_output, &format!("✗ Send Error: {}\n", err));
                 }
 
+                msg if msg.starts_with("TOKEN_BALANCES:") => {
+                    let balances = &msg["TOKEN_BALANCES:".len()..];
+                    frame_status_rc.borrow_mut().set_label("✅ Token balances retrieved");
+                    log_output(&txt_output, &format!("📊 Token Balances: {}\n", balances));
+                }
+
+                msg if msg.starts_with("TOKEN_ERROR:") => {
+                    let err = &msg["TOKEN_ERROR:".len()..];
+                    frame_status_rc.borrow_mut().set_label("✗ Token balance check failed");
+                    log_output(&txt_output, &format!("✗ Token Error: {}\n", err));
+                }
+
+                msg if msg.starts_with("TOKEN_SEND_SUCCESS:") => {
+                    let parts: Vec<&str> = msg["TOKEN_SEND_SUCCESS:".len()..].split(':').collect();
+                    if parts.len() == 3 {
+                        let tx_hash = parts[0];
+                        let amount = parts[1];
+                        let recipient = parts[2];
+                        frame_status_rc.borrow_mut().set_label("✅ Token sent successfully!");
+                        log_output(&txt_output, &format!("✅ Sent {} tokens to {}\nTxHash: {}\n", amount, recipient, tx_hash));
+                    }
+                }
+
+                msg if msg.starts_with("NFT_BALANCES:") => {
+                    let balances = &msg["NFT_BALANCES:".len()..];
+                    frame_status_rc.borrow_mut().set_label("✅ NFT balance retrieved");
+                    log_output(&txt_output, &format!("🎨 Owned NFTs: {}\n", balances));
+                }
+
+                msg if msg.starts_with("NFT_ERROR:") => {
+                    let err = &msg["NFT_ERROR:".len()..];
+                    frame_status_rc.borrow_mut().set_label("✗ NFT balance check failed");
+                    log_output(&txt_output, &format!("✗ NFT Error: {}\n", err));
+                }
+
+                msg if msg.starts_with("NFT_SEND_SUCCESS:") => {
+                    let parts: Vec<&str> = msg["NFT_SEND_SUCCESS:".len()..].split(':').collect();
+                    if parts.len() == 3 {
+                        let tx_hash = parts[0];
+                        let token_id = parts[1];
+                        let recipient = parts[2];
+                        frame_status_rc.borrow_mut().set_label("✅ NFT sent successfully!");
+                        log_output(&txt_output, &format!("✅ Sent NFT #{} to {}\nTxHash: {}\n", token_id, recipient, tx_hash));
+                    }
+                }
+
+                msg if msg.starts_with("DEBUG_SUCCESS:") => {
+                    let result = &msg["DEBUG_SUCCESS:".len()..];
+                    frame_status_rc.borrow_mut().set_label("✅ Debug completed - check console!");
+                    log_output(&txt_output, &format!("🔍 Debug Result:\n{}\n", result));
+                }
+
+                msg if msg.starts_with("DEBUG_ERROR:") => {
+                    let error = &msg["DEBUG_ERROR:".len()..];
+                    frame_status_rc.borrow_mut().set_label("❌ Debug failed - check console!");
+                    log_output(&txt_output, &format!("🔍 Debug Error:\n{}\n", error));
+                }
+
                 _ => {}
             }
         }
@@ -736,6 +1276,11 @@ fn style_input(inp: &mut Input) {
 }
 
 fn log_output(txt: &TextEditor, msg: &str) {
+    // Print to terminal/console
+    print!("{}", msg);
+    io::stdout().flush().unwrap();
+
+    // Update GUI text editor
     if let Some(mut buf) = txt.buffer() {
         let mut s = buf.text();
         s.push_str(msg);

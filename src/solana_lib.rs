@@ -68,12 +68,14 @@ impl SolanaWallet {
     }
 
     /// Get the keypair for this wallet
+    #[allow(dead_code)]
     fn get_keypair(&self) -> Result<Keypair> {
         Keypair::from_bytes(&self.keypair_bytes)
             .map_err(|e| anyhow!("Failed to recreate keypair: {}", e))
     }
 
     /// Get the RPC client for this wallet
+    #[allow(dead_code)]
     fn get_client(&self) -> RpcClient {
         RpcClient::new(self.rpc_url.clone())
     }
@@ -180,6 +182,7 @@ impl SolanaWallet {
 
 /// Get Solana address from seed (public key only, no RPC connection).
 /// Derives keypair and returns the public address.
+#[allow(dead_code)]
 pub fn get_solana_address(seed: &[u8]) -> String {
     match SolanaWallet::create_from_seed(seed) {
         Ok(wallet) => wallet.address,
