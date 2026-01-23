@@ -50,10 +50,15 @@ impl PolygonWallet {
     pub async fn send_transaction(&self, to: &str, amount: f64) -> Result<String> {
         let addr: Address = to.parse()?;
         let nonce = self.client.get_transaction_count(self.wallet.address(), None).await?;
+
+        // Get current network gas price and add 20% buffer for faster mining
+        let base_gas_price = self.client.get_gas_price().await?;
+        let gas_price = (base_gas_price * 120) / 100; // 20% above current price
+
         let tx = TransactionRequest::pay(addr, ethers::utils::parse_ether(format!("{:.18}", amount))?)
             .from(self.wallet.address())
             .gas(21000_u64)
-            .gas_price(1000000000_u64) // 1 gwei
+            .gas_price(gas_price)
             .nonce(nonce);
 
         let typed_tx: TypedTransaction = tx.into();

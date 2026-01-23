@@ -29,7 +29,8 @@ use polygon_lib::PolygonWallet;
 use avalanche_lib::AvalancheWallet;
 
 
-fn save_seed(seed: &[u8; 64]) -> Result<()> {
+fn save_seed(seed: &[u8; 64]) -> 
+Result<()> {
     fs::write("wallet.seed", hex::encode(seed))?;
     Ok(())
 }
@@ -48,12 +49,19 @@ fn load_seed() -> Result<[u8; 64]> {
 /* =========================
    UI constants
 ========================= */
-const TITLE: &str = "Simple Wallet";
-const PRIMARY_COLOR: Color = Color::from_rgb(0, 123, 255);
-const BACKGROUND_COLOR: Color = Color::White;
-const SURFACE_COLOR: Color = Color::from_rgb(248, 249, 250);
-const TEXT_COLOR: Color = Color::Black;
-const TEXT_SECONDARY_COLOR: Color = Color::from_rgb(108, 117, 125);
+const TITLE: &str = "Multi-Chain Crypto Wallet";
+const PRIMARY_COLOR: Color = Color::from_rgb(99, 102, 241);  // Modern indigo
+#[allow(dead_code)]
+const SECONDARY_COLOR: Color = Color::from_rgb(139, 92, 246);  // Purple accent
+#[allow(dead_code)]
+const SUCCESS_COLOR: Color = Color::from_rgb(34, 197, 94);  // Green
+const BACKGROUND_COLOR: Color = Color::from_rgb(249, 250, 251);  // Light gray
+const SURFACE_COLOR: Color = Color::from_rgb(255, 255, 255);  // White
+#[allow(dead_code)]
+const BORDER_COLOR: Color = Color::from_rgb(229, 231, 235);  // Light border
+const TEXT_COLOR: Color = Color::from_rgb(17, 24, 39);  // Dark gray
+const TEXT_SECONDARY_COLOR: Color = Color::from_rgb(107, 114, 128);  // Medium gray
+
 
 #[derive(Clone, Copy, PartialEq)]
 enum NetworkType {
@@ -69,14 +77,14 @@ async fn main() -> Result<()> {
     let app = app::App::default();
 
     let mut wind = Window::default()
-        .with_size(900, 1120)
+        .with_size(900, 1280)
         .with_label(TITLE);
     wind.set_color(BACKGROUND_COLOR);
 
     /* =========================
        Header
     ========================= */
-    let mut header = Frame::new(0, 0, 900, 70, "Simple Wallet");
+    let mut header = Frame::new(0, 0, 900, 70, "Multi-Chain Crypto Wallet");
     header.set_color(PRIMARY_COLOR);
     header.set_label_color(Color::White);
     header.set_label_font(Font::HelveticaBold);
@@ -86,10 +94,13 @@ async fn main() -> Result<()> {
     /* =========================
        Network selector
     ========================= */
-    let mut network_choice = Choice::new(20, 90, 300, 40, "Select Network:");
+    let mut network_choice = Choice::new(20, 90, 400, 40, "Select Network:");
     network_choice.set_align(Align::Top | Align::Left);
-    network_choice.add_choice("Ethereum Sepolia|Bitcoin Testnet|Solana Testnet|Polygon Amoy|Matic|Avalanche Fuji|Test AVAX");
+    network_choice.add_choice("Ethereum Sepolia (ETH)|Bitcoin Testnet (BTC)|Solana Testnet (SOL)|Polygon Amoy (MATIC)|Avalanche Fuji (AVAX)");
     network_choice.set_value(0);
+    network_choice.set_color(SURFACE_COLOR);
+    network_choice.set_label_color(TEXT_COLOR);
+    network_choice.set_frame(FrameType::BorderBox);
 
     /* =========================
        Seed Phrase section
@@ -262,13 +273,17 @@ async fn main() -> Result<()> {
     lbl_output.set_label_size(14);
     lbl_output.set_label_color(PRIMARY_COLOR);
 
-    let mut txt_output = TextEditor::new(20, 1040, 860, 35, "");
+    let mut txt_output = TextEditor::new(20, 1040, 860, 150, "");
     txt_output.set_buffer(fltk::text::TextBuffer::default());
+    txt_output.set_text_font(Font::Courier);
+    txt_output.set_text_size(11);
+    txt_output.set_color(SURFACE_COLOR);
+    txt_output.set_text_color(TEXT_COLOR);
 
     /* =========================
        Footer
     ========================= */
-    let mut footer = Frame::new(0, 1080, 900, 40, "🌐 Multi-Chain Testnet Mode - Sepolia | Bitcoin Testnet | Solana Testnet | Polygon Amoy | Avalanche Fuji");
+    let mut footer = Frame::new(0, 1200, 900, 80, "🌐 Multi-Chain Testnet Mode - Sepolia | Bitcoin Testnet | Solana Testnet | Polygon Amoy | Avalanche Fuji");
     footer.set_frame(FrameType::FlatBox);
     footer.set_color(SURFACE_COLOR);
     footer.set_label_size(10);
@@ -411,6 +426,8 @@ async fn main() -> Result<()> {
     let mut current_eth_wallet: Option<EthWallet> = (*current_eth_wallet_rc.borrow()).clone();
     let mut current_btc_wallet: Option<BtcWallet> = (*current_btc_wallet_rc.borrow()).clone();
     let mut current_solana_wallet: Option<SolanaWallet> = (*current_solana_wallet_rc.borrow()).clone();
+    let mut current_polygon_wallet: Option<PolygonWallet> = (*current_polygon_wallet_rc.borrow()).clone();
+    let mut current_avalanche_wallet: Option<AvalancheWallet> = (*current_avalanche_wallet_rc.borrow()).clone();
     let mut imported_address: Option<String> = None;
 
     // Network dropdown callback
@@ -579,7 +596,9 @@ async fn main() -> Result<()> {
                     *current_btc_wallet_rc.borrow_mut() = Some(btc_wallet.clone());
                     current_solana_wallet = Some(solana_wallet.clone());
                     *current_solana_wallet_rc.borrow_mut() = Some(solana_wallet.clone());
+                    current_polygon_wallet = Some(polygon_wallet.clone());
                     *current_polygon_wallet_rc.borrow_mut() = Some(polygon_wallet.clone());
+                    current_avalanche_wallet = Some(avalanche_wallet.clone());
                     *current_avalanche_wallet_rc.borrow_mut() = Some(avalanche_wallet.clone());
                     imported_address = None;
                     // Update UI based on current network
@@ -672,7 +691,9 @@ async fn main() -> Result<()> {
                         *current_btc_wallet_rc.borrow_mut() = Some(btc_wallet.clone());
                         current_solana_wallet = Some(solana_wallet.clone());
                         *current_solana_wallet_rc.borrow_mut() = Some(solana_wallet.clone());
+                        current_polygon_wallet = Some(polygon_wallet.clone());
                         *current_polygon_wallet_rc.borrow_mut() = Some(polygon_wallet.clone());
+                        current_avalanche_wallet = Some(avalanche_wallet.clone());
                         *current_avalanche_wallet_rc.borrow_mut() = Some(avalanche_wallet.clone());
                         imported_address = None;
                         // Update UI based on current network
@@ -709,9 +730,13 @@ async fn main() -> Result<()> {
                         current_eth_wallet = None;
                         current_btc_wallet = None;
                         current_solana_wallet = None;
+                        current_polygon_wallet = None;
+                        current_avalanche_wallet = None;
                         *current_eth_wallet_rc.borrow_mut() = None;
                         *current_btc_wallet_rc.borrow_mut() = None;
                         *current_solana_wallet_rc.borrow_mut() = None;
+                        *current_polygon_wallet_rc.borrow_mut() = None;
+                        *current_avalanche_wallet_rc.borrow_mut() = None;
                         match *current_network.borrow() {
                             NetworkType::Ethereum => {
                                 frame_address_rc.borrow_mut().set_label(&format!("Ethereum Address: {}", address_input));
@@ -752,8 +777,8 @@ async fn main() -> Result<()> {
                         NetworkType::Ethereum => if let Some(w) = &current_eth_wallet { w.address.clone() } else if let Some(a) = &imported_address { a.clone() } else { log_output(&txt_output, "✗ No Ethereum wallet selected\n"); continue; },
                         NetworkType::Bitcoin => if let Some(w) = &current_btc_wallet { w.address.clone() } else if let Some(a) = &imported_address { a.clone() } else { log_output(&txt_output, "✗ No Bitcoin wallet selected\n"); continue; },
                         NetworkType::Solana => if let Some(w) = &current_solana_wallet { w.address.clone() } else if let Some(a) = &imported_address { a.clone() } else { log_output(&txt_output, "✗ No Solana wallet selected\n"); continue; },
-                        NetworkType::Polygon => if let Some(w) = &current_eth_wallet { w.address.clone() } else if let Some(a) = &imported_address { a.clone() } else { log_output(&txt_output, "✗ No Polygon wallet selected\n"); continue; },
-                        NetworkType::Avalanche => if let Some(w) = &current_eth_wallet { w.address.clone() } else if let Some(a) = &imported_address { a.clone() } else { log_output(&txt_output, "✗ No Avalanche wallet selected\n"); continue; },
+                        NetworkType::Polygon => if let Some(w) = &current_polygon_wallet { w.address.clone() } else if let Some(a) = &imported_address { a.clone() } else { log_output(&txt_output, "✗ No Polygon wallet selected\n"); continue; },
+                        NetworkType::Avalanche => if let Some(w) = &current_avalanche_wallet { w.address.clone() } else if let Some(a) = &imported_address { a.clone() } else { log_output(&txt_output, "✗ No Avalanche wallet selected\n"); continue; },
                     };
 
                     let tx_clone = tx.clone();
@@ -882,14 +907,14 @@ async fn main() -> Result<()> {
                             }
                         }
                         NetworkType::Polygon => {
-                            if let Some(wallet) = &current_eth_wallet {
+                            if let Some(wallet) = &current_polygon_wallet {
                                 let wallet_clone = wallet.clone();
                                 let to_addr_clone = to_addr.clone();
                                 let tx_clone = tx.clone();
                                 tokio::spawn(async move {
                                     match wallet_clone.send_transaction(&to_addr_clone, amount).await {
                                         Ok(tx) => {
-                                            let _ = tx_clone.send(format!("SEND_SUCCESS_ETH:{}:{}", tx, amount));
+                                            let _ = tx_clone.send(format!("SEND_SUCCESS_POLYGON:{}:{}", tx, amount));
                                         }
                                         Err(e) => {
                                             let _ = tx_clone.send(format!("SEND_ERROR:{}", e));
@@ -901,14 +926,14 @@ async fn main() -> Result<()> {
                             }
                         }
                         NetworkType::Avalanche => {
-                            if let Some(wallet) = &current_eth_wallet {
+                            if let Some(wallet) = &current_avalanche_wallet {
                                 let wallet_clone = wallet.clone();
                                 let to_addr_clone = to_addr.clone();
                                 let tx_clone = tx.clone();
                                 tokio::spawn(async move {
                                     match wallet_clone.send_transaction(&to_addr_clone, amount).await {
                                         Ok(tx) => {
-                                            let _ = tx_clone.send(format!("SEND_SUCCESS_ETH:{}:{}", tx, amount));
+                                            let _ = tx_clone.send(format!("SEND_SUCCESS_AVALANCHE:{}:{}", tx, amount));
                                         }
                                         Err(e) => {
                                             let _ = tx_clone.send(format!("SEND_ERROR:{}", e));
@@ -1187,6 +1212,30 @@ async fn main() -> Result<()> {
                     }
                 }
 
+                msg if msg.starts_with("SEND_SUCCESS_POLYGON:") => {
+                    let parts: Vec<&str> = msg["SEND_SUCCESS_POLYGON:".len()..].split(':').collect();
+                    if parts.len() == 2 {
+                        let tx = parts[0];
+                        let amount: f64 = parts[1].parse().unwrap_or(0.0);
+                        frame_status_rc.borrow_mut().set_label(
+                            &format!("✓ MATIC Sent!\nTxHash: {}", tx),
+                        );
+                        log_output(&txt_output, &format!("✓ Sent {} MATIC to {}\nTxHash: {}\n", amount, inp_address.value(), tx));
+                    }
+                }
+
+                msg if msg.starts_with("SEND_SUCCESS_AVALANCHE:") => {
+                    let parts: Vec<&str> = msg["SEND_SUCCESS_AVALANCHE:".len()..].split(':').collect();
+                    if parts.len() == 2 {
+                        let tx = parts[0];
+                        let amount: f64 = parts[1].parse().unwrap_or(0.0);
+                        frame_status_rc.borrow_mut().set_label(
+                            &format!("✓ AVAX Sent!\nTxHash: {}", tx),
+                        );
+                        log_output(&txt_output, &format!("✓ Sent {} AVAX to {}\nTxHash: {}\n", amount, inp_address.value(), tx));
+                    }
+                }
+
                 msg if msg.starts_with("SEND_ERROR:") => {
                     let err = &msg["SEND_ERROR:".len()..];
                     frame_status_rc.borrow_mut().set_label("✗ Send failed");
@@ -1266,13 +1315,15 @@ fn style_button(btn: &mut Button) {
     btn.set_color(PRIMARY_COLOR);
     btn.set_label_color(Color::White);
     btn.set_label_font(Font::HelveticaBold);
-    btn.set_frame(FrameType::BorderBox);
+    btn.set_frame(FrameType::RoundedBox);
+    btn.set_label_size(12);
 }
 
 fn style_input(inp: &mut Input) {
-    inp.set_color(Color::White);
+    inp.set_color(SURFACE_COLOR);
     inp.set_text_color(TEXT_COLOR);
     inp.set_frame(FrameType::BorderBox);
+    inp.set_text_size(11);
 }
 
 fn log_output(txt: &TextEditor, msg: &str) {
